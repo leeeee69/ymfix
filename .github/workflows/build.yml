@@ -1,0 +1,48 @@
+name: build-probe
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          set -eux
+          clang --version || true
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld llvm || true
+          ls -l /usr/bin/ld64.lld /usr/lib/llvm-*/bin/ld64.lld 2>/dev/null || true
+          which ld64.lld || true
+
+      - name: Compile arm64 iOS object (no SDK)
+        run: |
+          set -eux
+          clang -target arm64-apple-ios13.0 -O2 -fno-stack-protector -fno-builtin \
+                -c src/ymprobe.c -o ymprobe.o
+          file ymprobe.o
+
+      - name: Link Mach-O dylib (ld64.lld, dynamic_lookup)
+        run: |
+          set -eux
+          LD64=$(command -v ld64.lld || ls /usr/lib/llvm-*/bin/ld64.lld | head -1)
+          echo "using $LD64"
+          "$LD64" -arch arm64 \
+            -platform_version ios 13.0 17.0 \
+            -dylib -install_name @rpath/libymprobe.dylib \
+            -undefined dynamic_lookup \
+            -o libymprobe.dylib ymprobe.o
+          ls -l libymprobe.dylib
+          file libymprobe.dylib || true
+          shasum -a 256 libymprobe.dylib
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libymprobe
+          path: libymprobe.dylib
+          if-no-files-found: error
