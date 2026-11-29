@@ -1,0 +1,32 @@
+name: build-hookfix2
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          set -eux
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld llvm
+      - name: Compile
+        run: |
+          set -eux
+          clang -target arm64-apple-ios13.0 -O2 -fno-stack-protector -fno-builtin -c src/ymhookfix_v2.c -o ymhookfix2.o
+      - name: Link
+        run: |
+          set -eux
+          LD64=$(command -v ld64.lld || ls /usr/lib/llvm-*/bin/ld64.lld | head -1)
+          "$LD64" -arch arm64 -platform_version ios 13.0 17.0 -dylib \
+            -install_name @rpath/libymhookfix2.dylib -undefined dynamic_lookup \
+            -o libymhookfix2.dylib ymhookfix2.o
+          ls -l libymhookfix2.dylib; shasum -a 256 libymhookfix2.dylib
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libymhookfix2
+          path: libymhookfix2.dylib
+          if-no-files-found: error
